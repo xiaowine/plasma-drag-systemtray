@@ -37,6 +37,13 @@ public:
     const QStringList shownItems() const;
     const QStringList hiddenItems() const;
 
+    bool isManualIconOrder() const;
+    void setManualIconOrder(bool manual);
+
+    QStringList iconOrder() const;
+    void setIconOrder(const QStringList &order);
+    void setManualIconOrderAndOrder(bool manual, const QStringList &order);
+
     void cleanupPlugin(const QString &pluginId);
 
 Q_SIGNALS:
@@ -54,4 +61,6 @@ private:
     QStringList m_extraItems;
     QStringList m_knownItems;
     QStringList m_disabledStatusNotifiers;
+    bool m_manualIconOrder = false;
+    QStringList m_iconOrder;
 };

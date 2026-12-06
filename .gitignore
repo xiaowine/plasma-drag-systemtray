@@ -1,0 +1,5 @@
+build/
+prebuilt/
+*.so
+*.tar.gz
+*.sha256

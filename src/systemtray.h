@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QAbstractItemModel>
+#include <QDBusServiceWatcher>
 #include <QPointer>
 
 #include <KConfigWatcher>
@@ -31,6 +32,8 @@ class SystemTray : public Plasma::Containment
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel *systemTrayModel READ sortedSystemTrayModel CONSTANT)
     Q_PROPERTY(QAbstractItemModel *configSystemTrayModel READ configSystemTrayModel CONSTANT)
+    Q_PROPERTY(bool conflictDetected READ conflictDetected NOTIFY conflictDetectedChanged)
+    Q_PROPERTY(QString conflictReason READ conflictReason NOTIFY conflictDetectedChanged)
 
 public:
     SystemTray(QObject *parent, const KPluginMetaData &data, const QVariantList &args);
@@ -44,6 +47,13 @@ public:
 
     QAbstractItemModel *configSystemTrayModel();
 
+    bool conflictDetected() const;
+    QString conflictReason() const;
+
+Q_SIGNALS:
+    void conflictDetectedChanged();
+
+public:
     // Invocable utilities
     /**
      * Given an AppletInterface pointer, shows a proper context menu for it
@@ -78,6 +88,17 @@ public:
 
     Q_INVOKABLE void scroll(const QString &service, int delta, const QString &direction);
 
+    Q_INVOKABLE int startDragDistance() const;
+
+    Q_INVOKABLE void commitVisibleIconOrder(const QStringList &visibleItemIds, const QStringList &visibleRuntimeKeys = {});
+
+    Q_INVOKABLE bool startItemDrag(QQuickItem *sourceItem,
+                                   QObject *grabResult,
+                                   const QPointF &hotSpot,
+                                   const QString &trayInstanceId,
+                                   const QString &runtimeKey,
+                                   const QString &itemId);
+
 private Q_SLOTS:
     // synchronizes with configuration and deletes not allowed applets
     void onEnabledAppletsChanged();
@@ -91,9 +112,15 @@ private:
     SystemTrayModel *systemTrayModel();
     void initSettingsAndRegistry();
     void initRegistry();
+    bool hasExternalTrayConflict(QString *reason = nullptr) const;
+    void checkConflictAndMaybeActivate();
 
     KConfigWatcher::Ptr m_configWatcher;
     bool m_xwaylandClientsScale = true;
+    bool m_conflictDetected = false;
+    bool m_trayActivated = false;
+    QString m_conflictReason;
+    QDBusServiceWatcher *m_conflictWatcher = nullptr;
 
     QPointer<SystemTraySettings> m_settings;
     QPointer<PlasmoidRegistry> m_plasmoidRegistry;
@@ -106,4 +133,5 @@ private:
     SortedSystemTrayModel *m_configSystemTrayModel = nullptr;
 
     QHash<QString /*plugin id*/, int /*config group*/> m_configGroupIds;
+    bool m_dragInProgress = false;
 };

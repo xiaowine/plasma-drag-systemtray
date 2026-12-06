@@ -35,8 +35,11 @@ PlasmaCore.ToolTipArea {
     readonly property alias iconContainer: iconContainer
     readonly property bool inHiddenLayout: effectiveStatus === PlasmaCore.Types.PassiveStatus
     readonly property bool inVisibleLayout: effectiveStatus === PlasmaCore.Types.ActiveStatus
+    readonly property string runtimeKey: root.dragState.runtimeKeyForModel(model)
+    readonly property bool isBeingDragged: inVisibleLayout && root.dragState.active && root.dragState.draggedRuntimeKey === runtimeKey
 
     property bool effectivePressed: false
+    property bool customPrimaryClick: false
 
     // Keep these in sync with HiddenItems.qml
     readonly property int margins: Kirigami.Units.smallSpacing
@@ -50,6 +53,23 @@ PlasmaCore.ToolTipArea {
     signal pressed(var mouse)
     signal wheel(var wheel)
     signal contextMenu(var mouse)
+    signal primaryPressPrepared(var mouse)
+    signal primaryClicked(var mouse)
+
+    Connections {
+        target: root.dragState
+        function onActiveChanged() {
+            if (root.dragState.active) {
+                abstractItem.hideImmediately();
+            }
+        }
+    }
+
+    onContainsMouseChanged: {
+        if (root.dragState.active) {
+            abstractItem.hideImmediately();
+        }
+    }
 
     PulseAnimation {
         targetItem: iconContainer
@@ -98,6 +118,81 @@ PlasmaCore.ToolTipArea {
         }
     }
 
+    MouseArea {
+        id: dragMouseArea
+        enabled: abstractItem.inVisibleLayout
+        visible: enabled
+        z: 2
+        anchors.fill: abstractItem
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: false
+        preventStealing: true
+
+        property point pressPos: Qt.point(0, 0)
+        property bool pressActive: false
+        property bool dragTriggered: false
+
+        onPressed: mouse => {
+            pressPos = Qt.point(mouse.x, mouse.y);
+            pressActive = true;
+            dragTriggered = false;
+            abstractItem.effectivePressed = true;
+            abstractItem.hideImmediately();
+            abstractItem.primaryPressPrepared(mouse);
+        }
+
+        onPositionChanged: mouse => {
+            if (!pressActive || dragTriggered) {
+                return;
+            }
+            const dx = mouse.x - pressPos.x;
+            const dy = mouse.y - pressPos.y;
+            const threshold = Plasmoid.startDragDistance();
+            if ((dx * dx + dy * dy) >= (threshold * threshold)) {
+                dragTriggered = true;
+                pressActive = false;
+                abstractItem.effectivePressed = false;
+                abstractItem.hideImmediately();
+                const hotSpot = iconContainer.mapFromItem(dragMouseArea, pressPos.x, pressPos.y);
+                root.dragState.beginDrag(abstractItem, iconContainer, hotSpot, abstractItem.runtimeKey, abstractItem.itemId);
+            }
+        }
+
+        onReleased: mouse => {
+            const wasActive = pressActive;
+            const wasDrag = dragTriggered;
+            pressActive = false;
+            dragTriggered = false;
+            abstractItem.effectivePressed = false;
+            if (wasActive && !wasDrag && mouse.x >= 0 && mouse.y >= 0 && mouse.x <= width && mouse.y <= height) {
+                if (abstractItem.customPrimaryClick) {
+                    abstractItem.primaryClicked(mouse);
+                } else {
+                    abstractItem.clicked(mouse);
+                }
+            }
+        }
+
+        onCanceled: {
+            pressActive = false;
+            dragTriggered = false;
+            abstractItem.effectivePressed = false;
+        }
+
+        onPressAndHold: mouse => {
+            if (pressActive && !dragTriggered) {
+                pressActive = false;
+                abstractItem.effectivePressed = false;
+                abstractItem.contextMenu(mouse);
+            }
+        }
+
+        Component.onDestruction: {
+            pressActive = false;
+            dragTriggered = false;
+        }
+    }
+
     RowLayout {
         anchors.fill: abstractItem
         anchors.margins: abstractItem.inHiddenLayout ? abstractItem.margins : 0
@@ -107,6 +202,7 @@ PlasmaCore.ToolTipArea {
         FocusScope {
             id: iconContainer
 
+            opacity: abstractItem.isBeingDragged ? 0.0 : 1.0
             readonly property bool pressed: abstractItem.effectivePressed || mouseArea.containsPress
 
             onPressedChanged: {
