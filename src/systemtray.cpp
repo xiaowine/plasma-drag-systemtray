@@ -4,9 +4,9 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
+#include <algorithm>
 #include <optional>
 
-#include "config-X11.h"
 #include "debug.h"
 #include "systemtray.h"
 
@@ -17,16 +17,28 @@
 #include "systemtraymodel.h"
 #include "systemtraysettings.h"
 
+#include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusReply>
+#include <QDBusServiceWatcher>
+#include <QDrag>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMenu>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QMimeData>
+#include <QPainter>
+#include <QPixmap>
 #include <QQueue>
 #include <QQuickItem>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStyleHints>
 #include <QTimer>
-#include <qpa/qplatformscreen.h>
 
 #include <Plasma/Applet>
 #include <Plasma/Corona>
@@ -129,6 +141,32 @@ void SystemTray::init()
 
     initSettingsAndRegistry();
 
+    m_conflictWatcher = new QDBusServiceWatcher(QStringLiteral("org.freedesktop.Notifications"),
+                                                QDBusConnection::sessionBus(),
+                                                QDBusServiceWatcher::WatchForUnregistration,
+                                                this);
+    connect(m_conflictWatcher, &QDBusServiceWatcher::serviceUnregistered, this, [this]() {
+        checkConflictAndMaybeActivate();
+    });
+    if (corona()) {
+        for (Plasma::Containment *c : corona()->containments()) {
+            if (!c || c == this) {
+                continue;
+            }
+            const QString pluginId = c->pluginMetaData().pluginId();
+            if (pluginId == QLatin1String("org.kde.plasma.systemtray")
+                || pluginId == QLatin1String("io.github.dragtray.systemtray")) {
+                connect(c, &Plasma::Applet::destroyedChanged, this, [this](bool) {
+                    QTimer::singleShot(0, this, &SystemTray::checkConflictAndMaybeActivate);
+                });
+                connect(c, &QObject::destroyed, this, [this]() {
+                    QTimer::singleShot(0, this, &SystemTray::checkConflictAndMaybeActivate);
+                });
+            }
+        }
+    }
+    checkConflictAndMaybeActivate();
+
     // we don't want to automatically propagate the activated signal from the Applet to the Containment
     // even if SystemTray is of type Containment, it is de facto Applet and should act like one
     connect(this, &Containment::appletAdded, this, [this](Plasma::Applet *applet) {
@@ -166,10 +204,85 @@ void SystemTray::initSettingsAndRegistry()
 
 void SystemTray::initRegistry()
 {
+    if (!m_trayActivated) {
+        return;
+    }
     if (m_plasmoidRegistry && !m_registryInitialized) {
         m_plasmoidRegistry->init();
         m_registryInitialized = true;
     }
+}
+
+bool SystemTray::conflictDetected() const
+{
+    return m_conflictDetected;
+}
+
+QString SystemTray::conflictReason() const
+{
+    return m_conflictReason;
+}
+
+bool SystemTray::hasExternalTrayConflict(QString *reason) const
+{
+    if (corona()) {
+        const auto allContainments = corona()->containments();
+        for (const Plasma::Containment *c : allContainments) {
+            if (!c || c == this || c->destroyed()) {
+                continue;
+            }
+            const QString pluginId = c->pluginMetaData().pluginId();
+            if (pluginId == QLatin1String("org.kde.plasma.systemtray")
+                || pluginId == QLatin1String("io.github.dragtray.systemtray")) {
+                if (reason) {
+                    *reason = QStringLiteral("Another system tray containment (%1) is active on the panel.").arg(pluginId);
+                }
+                return true;
+            }
+        }
+    }
+
+    auto *busInterface = QDBusConnection::sessionBus().interface();
+    if (busInterface && busInterface->isServiceRegistered(QStringLiteral("org.freedesktop.Notifications"))) {
+        const QDBusReply<uint> pidReply = busInterface->servicePid(QStringLiteral("org.freedesktop.Notifications"));
+        const qint64 selfPid = QCoreApplication::applicationPid();
+        if (!pidReply.isValid() || static_cast<qint64>(pidReply.value()) != selfPid) {
+            if (reason) {
+                *reason = QStringLiteral("D-Bus service org.freedesktop.Notifications is owned by another process (PID %1).")
+                              .arg(pidReply.isValid() ? QString::number(pidReply.value()) : QStringLiteral("unknown"));
+            }
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void SystemTray::checkConflictAndMaybeActivate()
+{
+    if (m_trayActivated) {
+        return;
+    }
+
+    QString reason;
+    const bool conflict = hasExternalTrayConflict(&reason);
+    if (conflict) {
+        if (!m_conflictDetected || m_conflictReason != reason) {
+            m_conflictDetected = true;
+            m_conflictReason = reason;
+            qCInfo(SYSTEM_TRAY) << "Standalone dragtray standing by due to conflict:" << reason;
+            Q_EMIT conflictDetectedChanged();
+        }
+        return;
+    }
+
+    m_trayActivated = true;
+    if (m_conflictDetected) {
+        m_conflictDetected = false;
+        m_conflictReason.clear();
+        Q_EMIT conflictDetectedChanged();
+    }
+    initRegistry();
 }
 
 void SystemTray::migrateFromSystrayContainer()
@@ -255,7 +368,7 @@ void SystemTray::restoreContents(KConfigGroup &group)
     }
 
     initSettingsAndRegistry();
-    initRegistry();
+    checkConflictAndMaybeActivate();
 }
 
 void SystemTray::showPlasmoidMenu(QQuickItem *appletInterface, int x, int y)
@@ -339,16 +452,7 @@ QPointF SystemTray::popupPosition(QQuickItem *visualParent, int x, int y)
             }
 
             const qreal devicePixelRatio = window->devicePixelRatio();
-
-            if (QGuiApplication::screens().size() == 1) {
-                return pos * devicePixelRatio;
-            }
-
-            const QRect geometry = window->screen()->geometry();
-            const QRect nativeGeometry = window->screen()->handle()->geometry();
-            const QPointF nativeGlobalPosOnCurrentScreen = (pos - geometry.topLeft()) * devicePixelRatio;
-
-            return nativeGeometry.topLeft() + nativeGlobalPosOnCurrentScreen;
+            return pos * devicePixelRatio;
         }
     }
 
@@ -377,7 +481,7 @@ SystemTrayModel *SystemTray::systemTrayModel()
         connect(this, &SystemTray::appletRemoved, m_plasmoidModel, &PlasmoidModel::removeApplet);
 
         // Initialize registry after model is created so signals are properly connected
-        initRegistry();
+        checkConflictAndMaybeActivate();
 
         // Add any applets that already exist
         for (auto applet : applets()) {
@@ -397,7 +501,8 @@ SystemTrayModel *SystemTray::systemTrayModel()
 QAbstractItemModel *SystemTray::sortedSystemTrayModel()
 {
     if (!m_sortedSystemTrayModel) {
-        m_sortedSystemTrayModel = new SortedSystemTrayModel(SortedSystemTrayModel::SortingType::SystemTray, this);
+        initSettingsAndRegistry();
+        m_sortedSystemTrayModel = new SortedSystemTrayModel(SortedSystemTrayModel::SortingType::SystemTray, m_settings, this);
         m_sortedSystemTrayModel->setSourceModel(systemTrayModel());
     }
     return m_sortedSystemTrayModel;
@@ -406,7 +511,8 @@ QAbstractItemModel *SystemTray::sortedSystemTrayModel()
 QAbstractItemModel *SystemTray::configSystemTrayModel()
 {
     if (!m_configSystemTrayModel) {
-        m_configSystemTrayModel = new SortedSystemTrayModel(SortedSystemTrayModel::SortingType::ConfigurationPage, this);
+        initSettingsAndRegistry();
+        m_configSystemTrayModel = new SortedSystemTrayModel(SortedSystemTrayModel::SortingType::ConfigurationPage, m_settings, this);
         m_configSystemTrayModel->setSourceModel(systemTrayModel());
     }
     return m_configSystemTrayModel;
@@ -590,6 +696,87 @@ void SystemTray::scroll(const QString &service, int delta, const QString &direct
     }
 
     source->scroll(delta, direction);
+}
+
+int SystemTray::startDragDistance() const
+{
+    return QGuiApplication::styleHints() ? QGuiApplication::styleHints()->startDragDistance() : 10;
+}
+
+void SystemTray::commitVisibleIconOrder(const QStringList &visibleItemIds, const QStringList &visibleRuntimeKeys)
+{
+    initSettingsAndRegistry();
+    if (!m_settings) {
+        return;
+    }
+
+    if (m_sortedSystemTrayModel) {
+        m_sortedSystemTrayModel->setRuntimeOrder(visibleRuntimeKeys);
+    }
+
+    const QStringList merged = SortedSystemTrayModel::mergeVisibleOrder(m_settings->iconOrder(), visibleItemIds);
+    m_settings->setManualIconOrderAndOrder(true, merged);
+}
+
+bool SystemTray::startItemDrag(QQuickItem *sourceItem,
+                               QObject *grabResult,
+                               const QPointF &hotSpot,
+                               const QString &trayInstanceId,
+                               const QString &runtimeKey,
+                               const QString &itemId)
+{
+    if (m_dragInProgress || !sourceItem) {
+        return false;
+    }
+
+    QPointer<QQuickWindow> window = sourceItem->window();
+    if (!window) {
+        return false;
+    }
+
+    m_dragInProgress = true;
+
+    QPixmap dragPixmap;
+    if (auto *result = qobject_cast<QQuickItemGrabResult *>(grabResult)) {
+        const QImage srcImage = result->image();
+        if (!srcImage.isNull()) {
+            QImage translucent(srcImage.size(), QImage::Format_ARGB32_Premultiplied);
+            translucent.fill(Qt::transparent);
+            QPainter painter(&translucent);
+            painter.setOpacity(0.75);
+            painter.drawImage(0, 0, srcImage);
+            painter.end();
+
+            dragPixmap = QPixmap::fromImage(translucent);
+            const qreal dpr = window->devicePixelRatio();
+            if (dpr > 0.0) {
+                dragPixmap.setDevicePixelRatio(dpr);
+            }
+        }
+    }
+
+    auto *mimeData = new QMimeData;
+    const QJsonObject payload{
+        {QStringLiteral("trayInstanceId"), trayInstanceId},
+        {QStringLiteral("runtimeKey"), runtimeKey},
+        {QStringLiteral("itemId"), itemId},
+    };
+    mimeData->setData(QStringLiteral("application/x-kde-plasma-systemtray-reorder"),
+                      QJsonDocument(payload).toJson(QJsonDocument::Compact));
+
+    auto *drag = new QDrag(window.data());
+    drag->setMimeData(mimeData);
+    if (!dragPixmap.isNull()) {
+        drag->setPixmap(dragPixmap);
+        const QSize logicalSize = dragPixmap.deviceIndependentSize().toSize();
+        const int clampedX = std::clamp(qRound(hotSpot.x()), 0, std::max(0, logicalSize.width()));
+        const int clampedY = std::clamp(qRound(hotSpot.y()), 0, std::max(0, logicalSize.height()));
+        drag->setHotSpot(QPoint(clampedX, clampedY));
+    }
+
+    const Qt::DropAction action = drag->exec(Qt::MoveAction);
+    m_dragInProgress = false;
+    return action == Qt::MoveAction;
 }
 
 K_PLUGIN_CLASS_WITH_JSON(SystemTray, "metadata.json")

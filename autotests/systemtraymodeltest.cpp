@@ -13,9 +13,9 @@
 
 #include <KConfigLoader>
 
-#include "../plasmoidregistry.h"
-#include "../systemtraymodel.h"
-#include "../systemtraysettings.h"
+#include "../src/plasmoidregistry.h"
+#include "../src/systemtraymodel.h"
+#include "../src/systemtraysettings.h"
 
 using namespace Qt::StringLiterals;
 
@@ -58,7 +58,7 @@ void SystemTrayModelTest::testPlasmoidModel()
 {
     // given: mocked PlasmoidRegistry with sample plugin meta data
     const QString configFileName = QFINDTESTDATA("data/systraysettingsrc");
-    const QString schemaFileName = QFINDTESTDATA("../main.xml");
+    const QString schemaFileName = QFINDTESTDATA("../src/main.xml");
     QFile schemaFile(schemaFileName);
     KConfigLoader loader(configFileName, &schemaFile);
     SystemTraySettings *settings = new SystemTraySettings(&loader);

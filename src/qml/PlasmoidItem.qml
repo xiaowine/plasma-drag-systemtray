@@ -18,6 +18,8 @@ AbstractItem {
     id: plasmoidContainer
 
     property Item applet: model?.applet ?? null
+    property bool wasExpandedOnPress: false
+    customPrimaryClick: true
     text: applet?.Plasmoid.title ?? ""
 
     itemId: applet?.Plasmoid.pluginName ?? ""
@@ -34,6 +36,34 @@ AbstractItem {
     onActivated: pos => {
         if (applet) {
             applet.Plasmoid.activated()
+        }
+    }
+
+    onPrimaryPressPrepared: mouse => {
+        wasExpandedOnPress = Boolean(applet && (applet.expanded || (systemTrayState.expanded && systemTrayState.activeApplet === applet)));
+    }
+
+    onPrimaryClicked: mouse => {
+        if (!applet) {
+            return;
+        }
+        if (wasExpandedOnPress) {
+            wasExpandedOnPress = false;
+            applet.expanded = false;
+            if (systemTrayState.activeApplet === applet) {
+                systemTrayState.expanded = false;
+            }
+            return;
+        }
+        const appletItem = applet.compactRepresentationItem ?? applet.fullRepresentationItem;
+        const mouseArea = findMouseArea(appletItem);
+        if (mouseArea) {
+            if (typeof mouseArea.onPressed === "function") {
+                mouseArea.onPressed(mouse);
+            }
+            mouseArea.clicked(mouse);
+        } else {
+            activated(null);
         }
     }
 

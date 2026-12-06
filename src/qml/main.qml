@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQml.Models
 
 import org.kde.draganddrop as DnD
 import org.kde.kirigami as Kirigami
@@ -36,6 +37,224 @@ ContainmentItem {
     readonly property bool oneRowOrColumn: tasksGrid.rowsOrColumns === 1
 
     readonly property alias hiddenModel: hiddenModel
+    readonly property alias dragState: dragState
+    readonly property string trayInstanceId: "systray-" + Plasmoid.id + "-" + Math.random().toString(36).slice(2)
+
+    QtObject {
+        id: dragState
+
+        property bool active: false
+        property string draggedRuntimeKey: ""
+        property string draggedItemId: ""
+        property bool dropAccepted: false
+        property int lastTargetIndex: -1
+
+        function runtimeKeyForModel(modelData): string {
+            if (!modelData) {
+                return "";
+            }
+            if (modelData.itemType === "StatusNotifier") {
+                if (modelData.DataEngineSource) {
+                    return "sni:" + modelData.DataEngineSource;
+                }
+                return "sni:" + (modelData.itemId ?? "");
+            }
+            if (modelData.itemType === "Plasmoid") {
+                return "plasmoid:" + (modelData.itemId ?? "");
+            }
+            if (modelData.itemType === "BackgroundApp") {
+                return "bg:" + (modelData.itemId ?? "");
+            }
+            return (modelData.itemType ?? "") + ":" + (modelData.itemId ?? "");
+        }
+
+        function findVisualIndexByRuntimeKey(runtimeKey: string): int {
+            if (!runtimeKey) {
+                return -1;
+            }
+            const count = visualModel.items.count;
+            for (let i = 0; i < count; ++i) {
+                const entry = visualModel.items.get(i);
+                if (entry && runtimeKeyForModel(entry.model) === runtimeKey) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        function restoreVisualOrder(): void {
+            const count = visualModel.items.count;
+            for (let i = 1; i < count; ++i) {
+                const entryI = visualModel.items.get(i);
+                const rowI = entryI && entryI.model ? entryI.model.index : i;
+                let j = i;
+                while (j > 0) {
+                    const entryPrev = visualModel.items.get(j - 1);
+                    const rowPrev = entryPrev && entryPrev.model ? entryPrev.model.index : (j - 1);
+                    if (rowPrev <= rowI) {
+                        break;
+                    }
+                    j--;
+                }
+                if (j !== i) {
+                    visualModel.items.move(i, j, 1);
+                }
+            }
+            Qt.callLater(tasksGrid.updateStackingOrder);
+        }
+
+        function computeTargetIndex(px: real, py: real, currentIdx: int): int {
+            const n = visualModel.items.count;
+            if (n <= 1) {
+                return 0;
+            }
+
+            const lanes = Math.max(1, tasksGrid.rowsOrColumns);
+            const majorCount = Math.ceil(n / lanes);
+            const cw = Math.max(1, tasksGrid.cellWidth);
+            const ch = Math.max(1, tasksGrid.cellHeight);
+            const isRtl = tasksGrid.effectiveLayoutDirection === Qt.RightToLeft;
+            const isBottomToTop = tasksGrid.verticalLayoutDirection === GridView.BottomToTop;
+            const hx = cw * 0.15;
+            const hy = ch * 0.15;
+
+            const atEdge = px <= 0 || px >= tasksGrid.width || py <= 0 || py >= tasksGrid.height;
+            const cx = Math.max(0, Math.min(tasksGrid.width - 0.001, px));
+            const cy = Math.max(0, Math.min(tasksGrid.height - 0.001, py));
+
+            if (!root.vertical) {
+                const effX = isRtl ? (tasksGrid.width - cx) : cx;
+                const col = Math.max(0, Math.min(majorCount - 1, Math.floor(effX / cw)));
+                const row = Math.max(0, Math.min(lanes - 1, Math.floor(cy / ch)));
+                const rawIdx = Math.min(n - 1, col * lanes + row);
+                if (rawIdx === currentIdx || atEdge) {
+                    return rawIdx;
+                }
+
+                const curCol = Math.floor(currentIdx / lanes);
+                const curRow = currentIdx % lanes;
+                const inCellX = effX - col * cw;
+                const inCellY = cy - row * ch;
+                if ((col > curCol && inCellX < hx)
+                    || (col < curCol && (cw - inCellX) < hx)
+                    || (row > curRow && inCellY < hy)
+                    || (row < curRow && (ch - inCellY) < hy)) {
+                    return currentIdx;
+                }
+                return rawIdx;
+            } else {
+                const effX = isRtl ? (tasksGrid.width - cx) : cx;
+                const effY = isBottomToTop ? (tasksGrid.height - cy) : cy;
+                const col = Math.max(0, Math.min(lanes - 1, Math.floor(effX / cw)));
+                const row = Math.max(0, Math.min(majorCount - 1, Math.floor(effY / ch)));
+                const rawIdx = Math.min(n - 1, row * lanes + col);
+                if (rawIdx === currentIdx || atEdge) {
+                    return rawIdx;
+                }
+
+                const curCol = currentIdx % lanes;
+                const curRow = Math.floor(currentIdx / lanes);
+                const inCellX = effX - col * cw;
+                const inCellY = effY - row * ch;
+                if ((col > curCol && inCellX < hx)
+                    || (col < curCol && (cw - inCellX) < hx)
+                    || (row > curRow && inCellY < hy)
+                    || (row < curRow && (ch - inCellY) < hy)) {
+                    return currentIdx;
+                }
+                return rawIdx;
+            }
+        }
+
+        function updatePreviewForPoint(px: real, py: real): void {
+            if (!active) {
+                return;
+            }
+            const currentIdx = findVisualIndexByRuntimeKey(draggedRuntimeKey);
+            if (currentIdx < 0) {
+                restoreVisualOrder();
+                return;
+            }
+            const targetIdx = computeTargetIndex(px, py, currentIdx);
+            if (targetIdx >= 0 && targetIdx !== currentIdx) {
+                visualModel.items.move(currentIdx, targetIdx, 1);
+                lastTargetIndex = targetIdx;
+            }
+        }
+
+        function beginDrag(sourceItem: Item, iconContainer: Item, hotSpot: point, runtimeKey: string, itemId: string): void {
+            if (active || !sourceItem || !iconContainer || !runtimeKey) {
+                return;
+            }
+            if (systemTrayState.expanded) {
+                systemTrayState.expanded = false;
+            }
+
+            active = true;
+            draggedRuntimeKey = runtimeKey;
+            draggedItemId = itemId;
+            dropAccepted = false;
+            lastTargetIndex = findVisualIndexByRuntimeKey(runtimeKey);
+
+            const dpr = sourceItem.Window.window ? sourceItem.Window.window.devicePixelRatio : 1;
+            const grabW = Math.max(1, Math.round(iconContainer.width * dpr));
+            const grabH = Math.max(1, Math.round(iconContainer.height * dpr));
+
+            const grabbed = iconContainer.grabToImage(result => {
+                if (!active || draggedRuntimeKey !== runtimeKey || findVisualIndexByRuntimeKey(runtimeKey) < 0) {
+                    cancelDrag();
+                    return;
+                }
+
+                const accepted = Plasmoid.startItemDrag(sourceItem, result, hotSpot, root.trayInstanceId, runtimeKey, itemId);
+                if (accepted && dropAccepted && findVisualIndexByRuntimeKey(runtimeKey) >= 0) {
+                    commitDrag();
+                } else {
+                    cancelDrag();
+                }
+            }, Qt.size(grabW, grabH));
+
+            if (!grabbed) {
+                const accepted = Plasmoid.startItemDrag(sourceItem, null, hotSpot, root.trayInstanceId, runtimeKey, itemId);
+                if (accepted && dropAccepted && findVisualIndexByRuntimeKey(runtimeKey) >= 0) {
+                    commitDrag();
+                } else {
+                    cancelDrag();
+                }
+            }
+        }
+
+        function commitDrag(): void {
+            const visibleItemIds = [];
+            const visibleRuntimeKeys = [];
+            const count = visualModel.items.count;
+            for (let i = 0; i < count; ++i) {
+                const entry = visualModel.items.get(i);
+                if (entry && entry.model) {
+                    visibleItemIds.push(entry.model.itemId ?? "");
+                    visibleRuntimeKeys.push(runtimeKeyForModel(entry.model));
+                }
+            }
+
+            active = false;
+            draggedRuntimeKey = "";
+            draggedItemId = "";
+            dropAccepted = false;
+            lastTargetIndex = -1;
+
+            Plasmoid.commitVisibleIconOrder(visibleItemIds, visibleRuntimeKeys);
+            Qt.callLater(restoreVisualOrder);
+        }
+
+        function cancelDrag(): void {
+            active = false;
+            draggedRuntimeKey = "";
+            draggedItemId = "";
+            dropAccepted = false;
+            lastTargetIndex = -1;
+            restoreVisualOrder();
+        }
+    }
 
     Component.onCompleted: {
         // We need all the plasmoiditems to be there for correct working of shortcuts.
@@ -179,9 +398,28 @@ ContainmentItem {
         }
 
 
+        // Standby indicator when another system tray / D-Bus notification service is active
+        PlasmaCore.ToolTipArea {
+            anchors.fill: parent
+            visible: Plasmoid.conflictDetected
+            mainText: i18n("System Tray (Drag Reorder) Standby")
+            subText: Plasmoid.conflictReason.length > 0
+                ? i18n("Detected another system tray or D-Bus service in use. Remove the default System Tray to activate automatically.\n(%1)", Plasmoid.conflictReason)
+                : i18n("Detected another system tray or D-Bus service in use. Remove the default System Tray to activate automatically.")
+
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                width: Math.min(parent.width, parent.height, Kirigami.Units.iconSizes.smallMedium)
+                height: width
+                source: "dialog-warning"
+                opacity: 0.75
+            }
+        }
+
         //Main Layout
         GridLayout {
             id: mainLayout
+            visible: !Plasmoid.conflictDetected
 
             rowSpacing: 0
             columnSpacing: 0
@@ -243,27 +481,116 @@ ContainmentItem {
                     }
                 }
 
-                model: activeModel
+                model: DelegateModel {
+                    id: visualModel
+                    model: activeModel
+                    delegate: ItemLoader {
+                        id: delegate
 
-                delegate: ItemLoader {
-                    id: delegate
+                        width: tasksGrid.cellWidth
+                        height: tasksGrid.cellHeight
 
-                    width: tasksGrid.cellWidth
-                    height: tasksGrid.cellHeight
-
-                    // We need to recalculate the stacking order of the z values due to how keyboard navigation works
-                    // the tab order depends exclusively from this, so we redo it as the position in the list
-                    // ensuring tab navigation focuses the expected items
-                    Component.onCompleted: {
-                        let item = tasksGrid.itemAtIndex(index - 1);
-                        if (item) {
-                            Plasmoid.stackItemBefore(delegate, item)
-                        } else {
-                            item = tasksGrid.itemAtIndex(index + 1);
+                        Component.onCompleted: {
+                            Qt.callLater(tasksGrid.updateStackingOrder);
                         }
-                        if (item) {
-                            Plasmoid.stackItemAfter(delegate, item)
+                    }
+                }
+
+                function updateStackingOrder(): void {
+                    for (let i = 1; i < tasksGrid.count; ++i) {
+                        const prevItem = tasksGrid.itemAtIndex(i - 1);
+                        const currItem = tasksGrid.itemAtIndex(i);
+                        if (prevItem && currItem) {
+                            Plasmoid.stackItemAfter(currItem, prevItem);
                         }
+                    }
+                }
+
+                move: Transition {
+                    NumberAnimation {
+                        properties: "x,y"
+                        duration: Kirigami.Units.shortDuration
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                moveDisplaced: Transition {
+                    NumberAnimation {
+                        properties: "x,y"
+                        duration: Kirigami.Units.shortDuration
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                Connections {
+                    target: activeModel
+                    function onRowsInserted() {
+                        Qt.callLater(tasksGrid.updateStackingOrder);
+                    }
+                    function onRowsRemoved() {
+                        Qt.callLater(tasksGrid.updateStackingOrder);
+                    }
+                    function onLayoutChanged() {
+                        if (!root.dragState.active) {
+                            Qt.callLater(root.dragState.restoreVisualOrder);
+                        }
+                    }
+                }
+
+                DropArea {
+                    id: reorderDropArea
+                    anchors.fill: parent
+                    keys: ["application/x-kde-plasma-systemtray-reorder"]
+
+                    function isOwnDrag(drag): bool {
+                        if (!root.dragState.active) {
+                            return false;
+                        }
+                        const raw = drag.getDataAsString("application/x-kde-plasma-systemtray-reorder");
+                        if (!raw) {
+                            return false;
+                        }
+                        try {
+                            const data = JSON.parse(raw);
+                            return data.trayInstanceId === root.trayInstanceId
+                                && data.runtimeKey === root.dragState.draggedRuntimeKey;
+                        } catch (e) {
+                            return false;
+                        }
+                    }
+
+                    onEntered: drag => {
+                        if (!isOwnDrag(drag)) {
+                            drag.accepted = false;
+                            return;
+                        }
+                        drag.accepted = true;
+                        root.dragState.updatePreviewForPoint(drag.x, drag.y);
+                    }
+
+                    onPositionChanged: drag => {
+                        if (!isOwnDrag(drag)) {
+                            drag.accepted = false;
+                            return;
+                        }
+                        drag.accepted = true;
+                        root.dragState.updatePreviewForPoint(drag.x, drag.y);
+                    }
+
+                    onExited: {
+                        if (root.dragState.active && !root.dragState.dropAccepted) {
+                            root.dragState.restoreVisualOrder();
+                        }
+                    }
+
+                    onDropped: drop => {
+                        if (!isOwnDrag(drop)) {
+                            drop.accepted = false;
+                            return;
+                        }
+                        root.dragState.updatePreviewForPoint(drop.x, drop.y);
+                        root.dragState.dropAccepted = true;
+                        drop.accept(Qt.MoveAction);
                     }
                 }
             }
