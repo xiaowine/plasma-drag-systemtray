@@ -110,6 +110,6 @@ sha256sum ../plasma-drag-systemtray-1.0.0-x86_64.tar.gz > ../plasma-drag-systemt
 
 - **配置兼容上游**：复用 `manualIconOrder`（Bool）与 `iconOrder`（StringList），首次拖拽后启用手动排序；保存可见顺序时通过 `SortedSystemTrayModel::mergeVisibleOrder` 保留隐藏与未运行应用的顺序。
 - **运行时身份与重复 ID**：拖动期间通过 `sni:<DataEngineSource>` / `plasmoid:<itemId>` 区分同应用的多个相同 `itemId` 图标；持久化仅写入 `itemId`，不写入临时 D-Bus 服务名。
-- **拖拽防误触**：可见托盘项顶部覆盖仅处理 `Qt.LeftButton`、`hoverEnabled: false` 的 `MouseArea`，超过 `startDragDistance()` 启动原生 `QDrag` 并在启动前拦截按压；非拖拽点击在释放时转发并保留 `wasExpandedOnPress` 折叠状态。
+- **拖拽防误触与边缘容错**：可见托盘项顶部覆盖仅处理 `Qt.LeftButton`、`hoverEnabled: false` 的 `MouseArea`，超过 `startDragDistance()` 启动原生 `QDrag`；拖动期间通过透明的临时原生窗口扩大接收范围（约两个图标格），越过首尾直接预览至第一或最后一项。按 Esc 或离开扩展范围松手仍可取消。非拖拽点击在释放时转发并保留 `wasExpandedOnPress` 折叠状态。
 - **D-Bus 与双托盘冲突检测**：监听同进程 `corona()->containments()` 的 `destroyedChanged` / `destroyed` 信号，同时对 `org.freedesktop.Notifications` 仅在归属其他 PID 时判定为外部冲突，避免 `plasmashell` 自身持有通知服务导致误判。
 - **ABI 说明**：代码本身不依赖 `Qt::GuiPrivate`，但 `plasma_add_applet` 的 `qmlcachegen` 会链接当前 Qt 小版本的 `Qt_6.x_PRIVATE_API`；因此升级 `plasma-workspace` 小版本无需重编，但升级 Qt 小版本或 `libPlasma` SONAME 后需重新执行 `cmake --build`。

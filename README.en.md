@@ -15,7 +15,7 @@ A standalone KDE Plasma 6 System Tray widget (`io.github.dragtray.systemtray`) t
 - **Translucent Drag Ghost**: Displays a semi-transparent (0.75 opacity) icon ghost following the pointer with proper HiDPI scaling and cursor hotspot, rendered cleanly even outside panel bounds.
 - **Smooth Live Displacement Preview**: Other icons smoothly animate out of the way to preview the drop slot, supporting horizontal, vertical, multi-row, reversed order, and RTL layouts with anti-jitter hysteresis.
 - **Persistent Order**: Saves the custom order on drop and restores it across Plasma restarts, while preserving the positions of hidden and offline items.
-- **Easy Cancel**: Press `Esc` or release outside the tray area to cancel and restore the previous order.
+- **Forgiving Edge Drops and Easy Cancel**: Preview and drop within roughly two icon cells beyond the tray edges. Press `Esc` or release beyond that range to cancel and restore the previous order.
 - **Non-Invasive User Install**: Installed as an independent widget in your home directory — no `sudo` required, never overwrites `/usr/lib64` system files.
 - **Automatic Conflict Standby**: Automatically stands by if another System Tray or external `org.freedesktop.Notifications` D-Bus owner is active, and activates immediately once the default System Tray is removed.
 - **Zero Input Regressions**: Normal left-click (including collapsing an open popup), right-click context menu, middle-click, mouse wheel, and keyboard Tab navigation all work as expected.
