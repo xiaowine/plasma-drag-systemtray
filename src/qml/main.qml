@@ -18,8 +18,6 @@ import org.kde.ksvg as KSvg
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
-import "ReorderGeometry.js" as ReorderGeometry
-
 ContainmentItem {
     id: root
 
@@ -40,254 +38,14 @@ ContainmentItem {
 
     readonly property alias hiddenModel: hiddenModel
     readonly property alias dragState: dragState
-    readonly property string trayInstanceId: "systray-" + Plasmoid.id + "-" + Math.random().toString(36).slice(2)
 
-    QtObject {
+    TrayReorder {
         id: dragState
-
-        property bool active: false
-        property string draggedRuntimeKey: ""
-        property string draggedItemId: ""
-        property bool dropAccepted: false
-        property int lastTargetIndex: -1
-        property bool nativeDragActive: false
-
-        function runtimeKeyForModel(modelData): string {
-            if (!modelData) {
-                return "";
-            }
-            if (modelData.itemType === "StatusNotifier") {
-                if (modelData.DataEngineSource) {
-                    return "sni:" + modelData.DataEngineSource;
-                }
-                return "sni:" + (modelData.itemId ?? "");
-            }
-            if (modelData.itemType === "Plasmoid") {
-                return "plasmoid:" + (modelData.itemId ?? "");
-            }
-            if (modelData.itemType === "BackgroundApp") {
-                return "bg:" + (modelData.itemId ?? "");
-            }
-            return (modelData.itemType ?? "") + ":" + (modelData.itemId ?? "");
-        }
-
-        function findVisualIndexByRuntimeKey(runtimeKey: string): int {
-            if (!runtimeKey) {
-                return -1;
-            }
-            const count = visualModel.items.count;
-            for (let i = 0; i < count; ++i) {
-                const entry = visualModel.items.get(i);
-                if (entry && runtimeKeyForModel(entry.model) === runtimeKey) {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
-        function restoreVisualOrder(): void {
-            const count = visualModel.items.count;
-            for (let i = 1; i < count; ++i) {
-                const entryI = visualModel.items.get(i);
-                const rowI = entryI && entryI.model ? entryI.model.index : i;
-                let j = i;
-                while (j > 0) {
-                    const entryPrev = visualModel.items.get(j - 1);
-                    const rowPrev = entryPrev && entryPrev.model ? entryPrev.model.index : (j - 1);
-                    if (rowPrev <= rowI) {
-                        break;
-                    }
-                    j--;
-                }
-                if (j !== i) {
-                    visualModel.items.move(i, j, 1);
-                }
-            }
-            Qt.callLater(tasksGrid.updateStackingOrder);
-        }
-
-        function computeTargetIndex(px: real, py: real, currentIdx: int): int {
-            return ReorderGeometry.targetIndex(px, py, currentIdx, visualModel.items.count, tasksGrid,
-                root.vertical, tasksGrid.effectiveLayoutDirection === Qt.RightToLeft,
-                tasksGrid.verticalLayoutDirection === GridView.BottomToTop);
-        }
-
-        function updatePreviewForPoint(px: real, py: real): void {
-            if (!active) {
-                return;
-            }
-            const currentIdx = findVisualIndexByRuntimeKey(draggedRuntimeKey);
-            if (currentIdx < 0) {
-                restoreVisualOrder();
-                return;
-            }
-            const targetIdx = computeTargetIndex(px, py, currentIdx);
-            if (targetIdx >= 0 && targetIdx !== currentIdx) {
-                visualModel.items.move(currentIdx, targetIdx, 1);
-                lastTargetIndex = targetIdx;
-            }
-        }
-
-        function startNativeDrag(sourceItem: Item, grabResult: var, hotSpot: point, runtimeKey: string, itemId: string): void {
-            // A DropArea alone cannot receive events outside its native window.
-            // Open a bounded, transparent native drop surface for this drag only.
-            const margin = 2 * Math.max(tasksGrid.cellWidth, tasksGrid.cellHeight);
-            const topLeft = tasksGrid.mapToGlobal(-margin, -margin);
-            const bottomRight = tasksGrid.mapToGlobal(tasksGrid.width + margin, tasksGrid.height + margin);
-            const screenLeft = tasksGrid.Screen.virtualX;
-            const screenTop = tasksGrid.Screen.virtualY;
-            dropSurface.x = Math.max(screenLeft, Math.floor(topLeft.x));
-            dropSurface.y = Math.max(screenTop, Math.floor(topLeft.y));
-            outsideDropArea.width = Math.max(1, Math.min(screenLeft + tasksGrid.Screen.width, Math.ceil(bottomRight.x)) - dropSurface.x);
-            outsideDropArea.height = Math.max(1, Math.min(screenTop + tasksGrid.Screen.height, Math.ceil(bottomRight.y)) - dropSurface.y);
-            nativeDragActive = true;
-
-            const accepted = Plasmoid.startItemDrag(sourceItem, grabResult, hotSpot, root.trayInstanceId, runtimeKey, itemId);
-            nativeDragActive = false;
-            if (accepted && dropAccepted && findVisualIndexByRuntimeKey(runtimeKey) >= 0) {
-                commitDrag();
-            } else {
-                cancelDrag();
-            }
-        }
-
-        function beginDrag(sourceItem: Item, iconContainer: Item, hotSpot: point, runtimeKey: string, itemId: string): void {
-            if (active || !sourceItem || !iconContainer || !runtimeKey) {
-                return;
-            }
-            if (systemTrayState.expanded) {
-                systemTrayState.expanded = false;
-            }
-
-            active = true;
-            draggedRuntimeKey = runtimeKey;
-            draggedItemId = itemId;
-            dropAccepted = false;
-            lastTargetIndex = findVisualIndexByRuntimeKey(runtimeKey);
-
-            const dpr = sourceItem.Window.window ? sourceItem.Window.window.devicePixelRatio : 1;
-            const grabW = Math.max(1, Math.round(iconContainer.width * dpr));
-            const grabH = Math.max(1, Math.round(iconContainer.height * dpr));
-
-            const grabbed = iconContainer.grabToImage(result => {
-                if (!active || draggedRuntimeKey !== runtimeKey || findVisualIndexByRuntimeKey(runtimeKey) < 0) {
-                    cancelDrag();
-                    return;
-                }
-
-                startNativeDrag(sourceItem, result, hotSpot, runtimeKey, itemId);
-            }, Qt.size(grabW, grabH));
-
-            if (!grabbed) {
-                startNativeDrag(sourceItem, null, hotSpot, runtimeKey, itemId);
-            }
-        }
-
-        function commitDrag(): void {
-            const visibleItemIds = [];
-            const visibleRuntimeKeys = [];
-            const count = visualModel.items.count;
-            for (let i = 0; i < count; ++i) {
-                const entry = visualModel.items.get(i);
-                if (entry && entry.model) {
-                    visibleItemIds.push(entry.model.itemId ?? "");
-                    visibleRuntimeKeys.push(runtimeKeyForModel(entry.model));
-                }
-            }
-
-            active = false;
-            draggedRuntimeKey = "";
-            draggedItemId = "";
-            dropAccepted = false;
-            lastTargetIndex = -1;
-
-            Plasmoid.commitVisibleIconOrder(visibleItemIds, visibleRuntimeKeys);
-            Qt.callLater(restoreVisualOrder);
-        }
-
-        function cancelDrag(): void {
-            active = false;
-            draggedRuntimeKey = "";
-            draggedItemId = "";
-            dropAccepted = false;
-            lastTargetIndex = -1;
-            restoreVisualOrder();
-        }
-    }
-
-    component ReorderDropArea: DropArea {
-        id: area
-        keys: ["application/x-kde-plasma-systemtray-reorder"]
-
-        function isOwnDrag(drag): bool {
-            if (!root.dragState.active) {
-                return false;
-            }
-            const raw = drag.getDataAsString("application/x-kde-plasma-systemtray-reorder");
-            if (!raw) {
-                return false;
-            }
-            try {
-                const data = JSON.parse(raw);
-                return data.trayInstanceId === root.trayInstanceId
-                    && data.runtimeKey === root.dragState.draggedRuntimeKey;
-            } catch (e) {
-                return false;
-            }
-        }
-
-        function updatePreview(drag): void {
-            const point = tasksGrid.mapFromItem(area, drag.x, drag.y);
-            root.dragState.updatePreviewForPoint(point.x, point.y);
-        }
-
-        onEntered: drag => {
-            drag.accepted = isOwnDrag(drag);
-            if (drag.accepted) {
-                updatePreview(drag);
-            }
-        }
-
-        onPositionChanged: drag => {
-            drag.accepted = isOwnDrag(drag);
-            if (drag.accepted) {
-                updatePreview(drag);
-            }
-        }
-
-        onExited: Qt.callLater(root.clearPreviewIfOutside)
-
-        onDropped: drop => {
-            if (!isOwnDrag(drop)) {
-                drop.accepted = false;
-                return;
-            }
-            updatePreview(drop);
-            root.dragState.dropAccepted = true;
-            drop.accept(Qt.MoveAction);
-        }
-    }
-
-    function clearPreviewIfOutside(): void {
-        if (dragState.active && !dragState.dropAccepted && !reorderDropArea.containsDrag && !outsideDropArea.containsDrag) {
-            dragState.restoreVisualOrder();
-        }
-    }
-
-    PlasmaCore.Dialog {
-        id: dropSurface
-        // Dialog provides KDE's native Wayland positioning support and a truly
-        // transparent, input-capable surface (without a themed background).
-        type: PlasmaCore.Dialog.AppletPopup
-        flags: Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnTopHint
-        location: PlasmaCore.Types.Floating
-        backgroundHints: PlasmaCore.Dialog.NoBackground
-        transientParent: tasksGrid.Window.window
-        visible: dragState.nativeDragActive
-
-        mainItem: ReorderDropArea {
-            id: outsideDropArea
-        }
+        grid: tasksGrid
+        delegateModel: visualModel
+        applet: Plasmoid
+        trayState: systemTrayState
+        vertical: root.vertical
     }
 
     Component.onCompleted: {
@@ -569,11 +327,6 @@ ContainmentItem {
                             Qt.callLater(root.dragState.restoreVisualOrder);
                         }
                     }
-                }
-
-                ReorderDropArea {
-                    id: reorderDropArea
-                    anchors.fill: parent
                 }
             }
 

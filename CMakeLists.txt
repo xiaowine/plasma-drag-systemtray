@@ -111,6 +111,7 @@ plasma_add_applet(io.github.dragtray.systemtray
         src/qml/PlasmoidPopupsContainer.qml
         src/qml/StatusNotifierItem.qml
         src/qml/ReorderGeometry.js
+        src/qml/TrayReorder.qml
     RESOURCES
         src/main.xml
 )
