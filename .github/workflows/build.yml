@@ -1,0 +1,64 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:44
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf install -y git gcc-c++ cmake ninja-build binutils tar gzip extra-cmake-modules \
+            qt6-qtbase-devel qt6-qtdeclarative-devel \
+            kf6-kconfig-devel kf6-kiconthemes-devel kf6-ki18n-devel \
+            kf6-kio-devel kf6-kjobwidgets-devel kf6-kservice-devel \
+            kf6-kitemmodels-devel kf6-kwindowsystem-devel kf6-kxmlgui-devel \
+            kf6-kstatusnotifieritem-devel libplasma-devel
+
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package
+        run: |
+          mkdir -p build/package
+          git archive --prefix=plasma-drag-systemtray/ HEAD | tar -xf - -C build/package
+          install -D -m 0755 build/bin/plasma/applets/io.github.dragtray.systemtray.so \
+            build/package/plasma-drag-systemtray/prebuilt/io.github.dragtray.systemtray.so
+          strip --strip-unneeded build/package/plasma-drag-systemtray/prebuilt/io.github.dragtray.systemtray.so
+          tar -czf build/plasma-drag-systemtray-fedora-44-x86_64.tar.gz \
+            -C build/package plasma-drag-systemtray
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: build/plasma-drag-systemtray-fedora-44-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
