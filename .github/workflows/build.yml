@@ -49,7 +49,7 @@ jobs:
       - name: Package
         run: |
           mkdir -p build/package
-          git archive --prefix=plasma-drag-systemtray/ HEAD | tar -xf - -C build/package
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --prefix=plasma-drag-systemtray/ HEAD | tar -xf - -C build/package
           install -D -m 0755 build/bin/plasma/applets/io.github.dragtray.systemtray.so \
             build/package/plasma-drag-systemtray/prebuilt/io.github.dragtray.systemtray.so
           strip --strip-unneeded build/package/plasma-drag-systemtray/prebuilt/io.github.dragtray.systemtray.so
