@@ -67,7 +67,8 @@ sudo dnf install -y gcc-c++ cmake ninja-build extra-cmake-modules \
   kf6-kconfig-devel kf6-kiconthemes-devel kf6-ki18n-devel \
   kf6-kio-devel kf6-kjobwidgets-devel kf6-kservice-devel \
   kf6-kitemmodels-devel kf6-kwindowsystem-devel kf6-kxmlgui-devel \
-  kf6-kstatusnotifieritem-devel libplasma-devel
+  kf6-kstatusnotifieritem-devel libplasma-devel \
+  kf6-kdeclarative kf6-kirigami kf6-ksvg
 ```
 
 ### 构建与运行单元测试

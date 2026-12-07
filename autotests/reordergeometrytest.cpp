@@ -2,6 +2,8 @@
 
 #include <QFile>
 #include <QJSEngine>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QTest>
 
 class ReorderGeometryTest : public QObject
@@ -9,9 +11,17 @@ class ReorderGeometryTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void qmlLoads();
     void targetIndex_data();
     void targetIndex();
 };
+
+void ReorderGeometryTest::qmlLoads()
+{
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/qml/main.qml")), QQmlComponent::PreferSynchronous);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+}
 
 void ReorderGeometryTest::targetIndex_data()
 {
@@ -72,6 +82,6 @@ void ReorderGeometryTest::targetIndex()
     QCOMPARE(result.toInt(), expected);
 }
 
-QTEST_GUILESS_MAIN(ReorderGeometryTest)
+QTEST_MAIN(ReorderGeometryTest)
 
 #include "reordergeometrytest.moc"
