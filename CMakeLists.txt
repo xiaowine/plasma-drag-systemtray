@@ -88,6 +88,8 @@ target_link_libraries(dragtray_static
 )
 set_property(TARGET dragtray_static PROPERTY POSITION_INDEPENDENT_CODE ON)
 
+set_source_files_properties(src/qml/ReorderGeometry.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
+
 plasma_add_applet(io.github.dragtray.systemtray
     CPP_SOURCES
         src/systemtray.cpp
@@ -108,6 +110,7 @@ plasma_add_applet(io.github.dragtray.systemtray
         src/qml/main.qml
         src/qml/PlasmoidPopupsContainer.qml
         src/qml/StatusNotifierItem.qml
+        src/qml/ReorderGeometry.js
     RESOURCES
         src/main.xml
 )
