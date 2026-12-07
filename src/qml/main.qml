@@ -283,7 +283,6 @@ ContainmentItem {
         location: PlasmaCore.Types.Floating
         backgroundHints: PlasmaCore.Dialog.NoBackground
         transientParent: tasksGrid.Window.window
-        screen: tasksGrid.Window.window?.screen ?? null
         visible: dragState.nativeDragActive
 
         mainItem: ReorderDropArea {
