@@ -28,7 +28,7 @@
 
 - **CPU 架构**：`x86_64`
 - **KDE Plasma**：`6.8.x`
-- **Qt**：`6.11.x`
+- **Qt**：`6.12.x`
 - **glibc**：`>= 2.38`
 - **桌面管理**：`systemd --user`（`plasma-plasmashell.service`）
 

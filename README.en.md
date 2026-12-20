@@ -28,7 +28,7 @@ The prebuilt binary in [Releases](https://github.com/xiaowine/plasma-drag-system
 
 - **Architecture**: `x86_64`
 - **KDE Plasma**: `6.8.x`
-- **Qt**: `6.11.x`
+- **Qt**: `6.12.x`
 - **glibc**: `>= 2.38`
 - **Session**: `systemd --user` (`plasma-plasmashell.service`)
 
