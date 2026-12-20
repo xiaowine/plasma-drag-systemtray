@@ -40,11 +40,11 @@
 
 ### 1. 从 Releases 下载并安装（无需 `sudo`）
 
-前往 [GitHub Releases](https://github.com/xiaowine/plasma-drag-systemtray/releases/latest) 下载 `plasma-drag-systemtray-1.0.0-x86_64.tar.gz`，或直接执行：
+前往 [GitHub Releases](https://github.com/xiaowine/plasma-drag-systemtray/releases/latest) 下载 `plasma-drag-systemtray-1.0.1-x86_64.tar.gz`，或直接执行：
 
 ```bash
-curl -LO https://github.com/xiaowine/plasma-drag-systemtray/releases/download/v1.0.0/plasma-drag-systemtray-1.0.0-x86_64.tar.gz
-tar -xzf plasma-drag-systemtray-1.0.0-x86_64.tar.gz
+curl -LO https://github.com/xiaowine/plasma-drag-systemtray/releases/download/v1.0.1/plasma-drag-systemtray-1.0.1-x86_64.tar.gz
+tar -xzf plasma-drag-systemtray-1.0.1-x86_64.tar.gz
 cd plasma-drag-systemtray
 ./install.sh
 ```

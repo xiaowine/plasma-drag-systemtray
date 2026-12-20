@@ -101,8 +101,8 @@ cp -f build/bin/plasma/applets/io.github.dragtray.systemtray.so prebuilt/
 strip --strip-unneeded prebuilt/io.github.dragtray.systemtray.so
 
 # 打包（排除 .git 与 build）
-tar --exclude='.git' --exclude='build' -czf ../plasma-drag-systemtray-1.0.0-x86_64.tar.gz -C .. plasma-drag-systemtray
-sha256sum ../plasma-drag-systemtray-1.0.0-x86_64.tar.gz > ../plasma-drag-systemtray-1.0.0-x86_64.tar.gz.sha256
+tar --exclude='.git' --exclude='build' -czf ../plasma-drag-systemtray-1.0.1-x86_64.tar.gz -C .. plasma-drag-systemtray
+sha256sum ../plasma-drag-systemtray-1.0.1-x86_64.tar.gz > ../plasma-drag-systemtray-1.0.1-x86_64.tar.gz.sha256
 ```
 
 ---

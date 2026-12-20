@@ -40,11 +40,11 @@ The prebuilt binary in [Releases](https://github.com/xiaowine/plasma-drag-system
 
 ### 1. Download from Releases & Install (no `sudo`)
 
-Download `plasma-drag-systemtray-1.0.0-x86_64.tar.gz` from [GitHub Releases](https://github.com/xiaowine/plasma-drag-systemtray/releases/latest), or run:
+Download `plasma-drag-systemtray-1.0.1-x86_64.tar.gz` from [GitHub Releases](https://github.com/xiaowine/plasma-drag-systemtray/releases/latest), or run:
 
 ```bash
-curl -LO https://github.com/xiaowine/plasma-drag-systemtray/releases/download/v1.0.0/plasma-drag-systemtray-1.0.0-x86_64.tar.gz
-tar -xzf plasma-drag-systemtray-1.0.0-x86_64.tar.gz
+curl -LO https://github.com/xiaowine/plasma-drag-systemtray/releases/download/v1.0.1/plasma-drag-systemtray-1.0.1-x86_64.tar.gz
+tar -xzf plasma-drag-systemtray-1.0.1-x86_64.tar.gz
 cd plasma-drag-systemtray
 ./install.sh
 ```
